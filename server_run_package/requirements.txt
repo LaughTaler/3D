@@ -1,0 +1,14 @@
+# Dependency names inferred from imports, not a historical environment lock.
+# Python 3.10 is a starting point. Install a torch build appropriate for the target GPU.
+torch
+numpy
+scipy
+trimesh
+vtk
+pyvista
+tetgen
+meshio
+matplotlib
+rtree
+pandas
+plotly

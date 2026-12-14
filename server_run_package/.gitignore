@@ -1,0 +1,3 @@
+inputs/*.vtk
+.venv/
+__pycache__/

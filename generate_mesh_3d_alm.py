@@ -301,11 +301,13 @@ def main():
                 output_filename=outer_surface_path,
             )
 
-            oq_list, sk_list = original.evaluate_mesh_quality(
-                all_points_np, generated_prisms
+            metrics = original.evaluate_mesh_quality(
+                all_points_np, generated_prisms, return_all=True
             )
-            np.save("ortho_qualities.npy", oq_list)
-            np.save("skewnesses.npy", sk_list)
+            np.save("ortho_qualities.npy", metrics["orthogonal_quality"])
+            np.save("skewnesses.npy", metrics["skewness"])
+            for name, filename in original.METRIC_FILES.items():
+                np.save(filename, metrics[name])
         else:
             print("Error: PGrid_ALM did not generate any prism cells; no file saved.")
 

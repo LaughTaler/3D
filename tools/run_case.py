@@ -71,6 +71,8 @@ def inspect(args: argparse.Namespace) -> tuple[Path, Path, Path]:
     sources = source_dir(args.source)
     input_path = ROOT / INPUTS[args.case]
     required = [input_path, archive / "config.py", *(sources / name for name in SOURCE_NAMES)]
+    if args.source == "current":
+        required.append(sources / "prism_quality.py")
     # A new training run only needs its configuration and input. check verifies
     # that the preserved inference inputs are also available after restoration.
     if args.action in ("check", "generate"):
@@ -201,6 +203,11 @@ def execute(args: argparse.Namespace, archive: Path, sources: Path, input_path: 
         else:
             expected = [Path(getattr(config.Files, "FINAL_PRISM_MESH" + suffix)),
                         output / "ortho_qualities.npy", output / "skewnesses.npy"]
+            if args.source == "current":
+                expected.extend(output / filename for filename in (
+                    "scaled_jacobians.npy", "minimum_angles_deg.npy",
+                    "edge_aspect_ratios.npy", "boundary_layer_aspect_ratios.npy",
+                    "inverted_cells.npy"))
         absent = [str(path) for path in expected if not path.is_file() or path.stat().st_size == 0]
         if absent:
             raise RuntimeError("Original script did not produce all required outputs (it may have caught an exception): " + "; ".join(absent))

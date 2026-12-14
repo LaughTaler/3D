@@ -210,10 +210,11 @@ def numpy_to_meshlib_mesh(points, faces):
 
     triangulation = mr.Triangulation(len(faces))
     for i, face in enumerate(faces):
-        tri = mr.std_array_Id_VertTag_3()
-        tri[0] = mr.VertId(int(face[0]))
-        tri[1] = mr.VertId(int(face[1]))
-        tri[2] = mr.VertId(int(face[2]))
+        tri = mr.ThreeVertIds(
+            mr.VertId(int(face[0])),
+            mr.VertId(int(face[1])),
+            mr.VertId(int(face[2])),
+        )
         triangulation[mr.FaceId(i)] = tri
 
     return mr.Mesh.fromTriangles(vert_coords, triangulation)

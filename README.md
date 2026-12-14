@@ -66,6 +66,10 @@ pl001/pl002 单层内壁坐标与对应表面实测匹配。rabbit 使用面的�
 
 `ortho_qualities.npy`、`skewnesses.npy` 是逐棱柱质量数据；`.vtk` 是生成结果；`.pth`、`.npz`、同目录 `config.py` 应配套使用。更详细的论文表格对应关系和已确认错误见 [已有数据核查](IJNMF_数据定位与零新增实验修稿核查.md) 与 [本次迁移审计](docs/MIGRATION_AUDIT.md)。
 
+更新后的生成脚本另外保存五个逐单元数组：`scaled_jacobians.npy`（六个顶点和中心采样的最小带符号缩放雅可比，等边直棱柱为 1，负值表示局部反转）、`minimum_angles_deg.npy`（五个面的最小内角，单位度）、`edge_aspect_ratios.npy`（九条棱的最长/最短边长，即长宽比）、`boundary_layer_aspect_ratios.npy`（底面最长边/三条生长棱的平均法向厚度，即边界层纵横比）和 `inverted_cells.npy`（有负雅可比的单元布尔标记）。厚度或棱长为零时比例记为无穷大；零雅可比属于退化，反转计数只包含负值。所有数组与 VTK 棱柱单元顺序一致。边界层单元的高纵横比是预期特性，不能单凭该比值判定无效。
+
+在结果目录执行 `python /路径/到/drawhistograms.py`（需安装可选依赖 Plotly），除了原有两指标 CSV/HTML，还会在五个新数组齐全时输出 `mesh_quality_extended_stats.csv` 和 `mesh_quality_extended.html`。旧实验只有两项数组时仍可绘制原图；可用 `python /路径/到/backfill_prism_quality.py /路径/到/pinn_prism_mesh_3d.vtk --output-dir /路径/到/结果目录` 从既有 VTK 回算新指标，无需重新训练或生成。回算前会核对已有质量数组与 VTK 单元数。
+
 ## 代码和环境
 
 核心训练/生成代码为根目录 `config.py`、`utils.py`、`train_model_3d.py`、`generate_mesh_3d.py`。HashGrid/MLP 共用代码。单层预处理保存了 `vtk/preprocess.py`、`finalvtk/preprocess_normalized.py`、`finalvtk/meshlib_offset_projection_wedge.py` 及上级目录另一个 MeshLib 版本。纯法向多层对照与 ALM 扩展也保留。

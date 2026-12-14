@@ -15,6 +15,7 @@ from collections import defaultdict
 # Import configurations and utilities from separate files
 from config import General, Files, PINN as PINNConfig, MeshGeneration as MeshConfig
 from utils import PINN, evaluate_pinn_field_3d,SmoothHashPINN
+from prism_quality import METRIC_FILES, evaluate_prism_quality_chunk, print_quality_summary
 
 # --- Functions specific to the mesh generation process ---
 #=======================================旧版本四面体检测======================================
@@ -409,7 +410,7 @@ def _evaluate_mesh_quality_scalar_reference(points_np, prisms_list):
     
     return ortho_qualities, skewnesses
 
-def evaluate_mesh_quality(points_np, prisms_list):
+def evaluate_mesh_quality(points_np, prisms_list, return_all=False):
     """
     Vectorized quality evaluation for prism meshes.
     The formulas match the scalar implementation above, but the work is done in
@@ -422,12 +423,16 @@ def evaluate_mesh_quality(points_np, prisms_list):
     chunk_size = 250000
     ortho_chunks = []
     skew_chunks = []
+    extra_chunks = {name: [] for name in METRIC_FILES} if return_all else None
 
     for start in range(0, len(prisms_np), chunk_size):
         end = min(start + chunk_size, len(prisms_np))
         oq_chunk, sk_chunk = _evaluate_mesh_quality_chunk(points_np, prisms_np[start:end])
         ortho_chunks.append(oq_chunk)
         skew_chunks.append(sk_chunk)
+        if return_all:
+            for name, values in evaluate_prism_quality_chunk(points_np, prisms_np[start:end]).items():
+                extra_chunks[name].append(values)
 
     ortho_qualities = np.concatenate(ortho_chunks) if ortho_chunks else np.array([], dtype=np.float64)
     skewnesses = np.concatenate(skew_chunks) if skew_chunks else np.array([], dtype=np.float64)
@@ -447,6 +452,11 @@ def evaluate_mesh_quality(points_np, prisms_list):
     print(f"  *(Angular Quality is approximately 1 - Skewness; current average is {1-sk_avg:.4f})*")
     print(f"  - Quality evaluation time: {time.time() - start_time:.2f} s")
 
+    if return_all:
+        metrics = {"orthogonal_quality": ortho_qualities, "skewness": skewnesses}
+        metrics.update({name: np.concatenate(chunks) for name, chunks in extra_chunks.items()})
+        print_quality_summary({name: metrics[name] for name in METRIC_FILES})
+        return metrics
     return ortho_qualities, skewnesses
 #============================================================================================
 
@@ -1324,10 +1334,12 @@ if __name__ == "__main__":
             )
             print(f"  - 最外层表面已保存至: {outer_surface_path}")
 
-            oq_list, sk_list = evaluate_mesh_quality(all_points_np, generated_prisms)
+            metrics = evaluate_mesh_quality(all_points_np, generated_prisms, return_all=True)
             # 【修改点】不要在这里画图了，直接把数据存下来！
-            np.save("ortho_qualities.npy", oq_list)
-            np.save("skewnesses.npy", sk_list)
+            np.save("ortho_qualities.npy", metrics["orthogonal_quality"])
+            np.save("skewnesses.npy", metrics["skewness"])
+            for name, filename in METRIC_FILES.items():
+                np.save(filename, metrics[name])
             print("  - 质量数据已成功保存为 .npy 文件！")
         else:
             print("\n错误: 未能生成任何三棱柱单元，不保存文件。")

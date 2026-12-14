@@ -2,11 +2,16 @@ import json
 import os
 import time
 import csv
+import sys
+from pathlib import Path
 
 import numpy as np
 import trimesh
 import vtk
 from vtkmodules.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from prism_quality import METRIC_FILES, evaluate_prism_quality_chunk, print_quality_summary
 
 
 # =============================================================================
@@ -22,6 +27,7 @@ CONFIG = {
     "output_outer_surface": "normal_advancing_prism_mesh_outer_surface.vtk",
     "ortho_quality_output": "ortho_qualities.npy",
     "skewness_output": "skewnesses.npy",
+    "extra_quality_outputs": METRIC_FILES,
     "normalization_output": "normal_advancing_scale.json",
 
     # Normalize by axis-aligned bounding-box center and diagonal before
@@ -785,22 +791,31 @@ def _evaluate_mesh_quality_chunk(points_np, prisms_np):
     return ortho_q, skewness
 
 
-def evaluate_mesh_quality(points_np, prisms_list):
+def evaluate_mesh_quality(points_np, prisms_list, return_all=False):
     print("\n--- Calculating mesh quality (Orthogonal Quality & Skewness) ---")
     start_time = time.time()
     prisms_np = np.asarray(prisms_list, dtype=np.int64)
     if len(prisms_np) == 0:
         print("  - No prisms supplied; quality arrays are empty.")
+        if return_all:
+            metrics = {"orthogonal_quality": np.array([], dtype=np.float64),
+                       "skewness": np.array([], dtype=np.float64)}
+            metrics.update(evaluate_prism_quality_chunk(points_np, np.empty((0, 6), dtype=np.int64)))
+            return metrics
         return np.array([], dtype=np.float64), np.array([], dtype=np.float64)
 
     chunk_size = 250000
     ortho_chunks = []
     skew_chunks = []
+    extra_chunks = {name: [] for name in METRIC_FILES} if return_all else None
     for start in range(0, len(prisms_np), chunk_size):
         end = min(start + chunk_size, len(prisms_np))
         oq_chunk, sk_chunk = _evaluate_mesh_quality_chunk(points_np, prisms_np[start:end])
         ortho_chunks.append(oq_chunk)
         skew_chunks.append(sk_chunk)
+        if return_all:
+            for name, values in evaluate_prism_quality_chunk(points_np, prisms_np[start:end]).items():
+                extra_chunks[name].append(values)
 
     ortho = np.concatenate(ortho_chunks) if ortho_chunks else np.array([], dtype=np.float64)
     skew = np.concatenate(skew_chunks) if skew_chunks else np.array([], dtype=np.float64)
@@ -814,6 +829,11 @@ def evaluate_mesh_quality(points_np, prisms_list):
     print(f"    - Avg: {np.mean(skew):.4f}")
     print(f"  *(Angular Quality is approximately 1 - Skewness; current average is {1 - np.mean(skew):.4f})*")
     print(f"  - Quality evaluation time: {time.time() - start_time:.2f} s")
+    if return_all:
+        metrics = {"orthogonal_quality": ortho, "skewness": skew}
+        metrics.update({name: np.concatenate(chunks) for name, chunks in extra_chunks.items()})
+        print_quality_summary({name: metrics[name] for name in METRIC_FILES})
+        return metrics
     return ortho, skew
 
 
@@ -904,9 +924,11 @@ if __name__ == "__main__":
     save_surface_as_vtk(all_points, list(last_front_faces), output_surface, binary=CONFIG["binary_output"])
 
     if prisms:
-        oq, sk = evaluate_mesh_quality(all_points, prisms)
-        np.save(resolve_output_path(CONFIG["ortho_quality_output"]), oq)
-        np.save(resolve_output_path(CONFIG["skewness_output"]), sk)
+        metrics = evaluate_mesh_quality(all_points, prisms, return_all=True)
+        np.save(resolve_output_path(CONFIG["ortho_quality_output"]), metrics["orthogonal_quality"])
+        np.save(resolve_output_path(CONFIG["skewness_output"]), metrics["skewness"])
+        for name, filename in CONFIG["extra_quality_outputs"].items():
+            np.save(resolve_output_path(filename), metrics[name])
         print("  - Saved quality arrays.")
     else:
         print("No prisms generated; quality arrays were not saved.")
