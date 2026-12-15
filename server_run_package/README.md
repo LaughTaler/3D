@@ -1,6 +1,6 @@
 # 三维边界层网格服务器运行包
 
-上传整个 `server_run_package` 文件夹，包含 `inputs/`、`optimized_v3/`、`optimized_v1/` 和 `baseline/`。Git 仅备份源码，输入 VTK 随完整压缩包分发。入口默认从头训练方向场，生成多层网格，再绘制损失曲线和网格质量图。
+上传整个 `server_run_package` 文件夹，包含 `inputs/`、`optimized_v6/`、`optimized_v5/`、`optimized_v4/`、`optimized_v3/`、`optimized_v1/` 和 `baseline/`。Git 仅备份源码，输入 VTK 随完整压缩包分发。入口默认从头训练方向场，生成多层网格，再绘制损失曲线和网格质量图。
 
 | 算例 | 初始 VTK |
 | --- | --- |
@@ -10,6 +10,86 @@
 | `f6`（本轮返稿主模型） | `inputs/f6.vtk` |
 | `f6_fixed` | `inputs/f6_fixed.vtk` |
 | `f6_oldmethod` | `inputs/f6_oldmethod.vtk` |
+
+## V6 凸角自适应对照实验
+
+服务器已有 V5 输入时，将纯代码包解压到原 `server_run_package` 的上一级，合并同名文件夹并保留 `inputs/f6_fixed.vtk`。新环境使用完整包。依赖不变。显式指定 `optimized_v6`，省略版本仍会运行 V2。
+
+先运行主组，使用 42 号种子从头训练 75,000 步，生成 25 层并自动测量翼根和后缘。
+
+```bash
+cd server_run_package
+python run_case.py --case f6_fixed --variant optimized_v6 --seed 42 --device cuda --output runs/f6_fixed_joint_v6
+```
+
+要单独测量凸角自适应的贡献，在同一个目录中运行对照组。
+
+```bash
+python run_case.py --case f6_fixed --variant optimized_v6 --no-convex --seed 42 --device cuda --output runs/f6_fixed_joint_v6_control
+```
+
+两组使用相同的 F6 单层网格、初始化种子、凹角参考方向、实际壁面法向构建的后缘截面坐标系和特征采样标记。对照组只关闭凸角参考方向。两组都不计算后缘等角损失和累计位移损失，也不在训练中虚拟推进。总损失为外边界方向 + 0.1 × 内边界方向 + 0.05 × 平滑 + 0.25 × 域内方向。V5 与 V6 同时改变了损失和参考方向，单独比较这两组无法分离凸角自适应的作用。
+
+### 自适应范围
+
+复用 V5 的凸棱配对和有序侧棱筛选，用原始几何法向计算并固定投影轴。识别出的后缘截面全部列使用输入侧棱单位方向作为参考。沿壁面边图到这些列的最短距离为 s，总设计步长为 H，向外以 0.83H 为过渡宽度。过渡系数取 smoothstep(1 − s/(0.83H))，其中 smoothstep 将输入截断到 [0,1] 后计算 x²(3 − 2x)。在距凹交线 0.83H 内保留原凹角参考，0.83H 到 H 之间将凸角系数从零平滑恢复。无匹配截面时保留 V5 参考。没有手工指定 F6 顶点，未插入几何优化、删柱和缩步。
+
+内边界以新参考为训练目标，外边界和域内使用混合方向，正式生成继承相同参考。保存的 NPZ 和边界 VTK 中可查看 `convex_alpha`、`concave_alpha` 和 `reference_directions`。共享网络仍可能改变其他区域的预测。
+
+### 输出和判断
+
+输出目录在运行包的上一级，须为空或尚未创建。保持 25 层配置并检查第 5、10、15、25 层。改变设计层数会影响自适应宽度。
+
+- `hash/fan_check.csv` 在生成完成后按实际网格的层号记录数据，V5 的同名表按训练步记录末层虚拟轨迹。比较时请使用相同层号和口径。`median_cv` 越小表示角间隔越均匀。`median_spacing_ratio` 为各截面相邻三维间距最小值与最大值之比的中位数，越接近 1 越好。`below_min_progress` 为内部列截面内净位移不足当前累计步长 90% 的数量。`fan_inverted` 和 `adjacent_inverted` 分别统计后缘带内和与其共享部分顶点的单元反转。未识别到截面时不输出这张表。
+- `hash/fan_groups.npz` 保存截面点号和坐标轴。`hash/fan_angles_deg.csv`、`hash/fan_progress.csv` 为末层数据。V6 无需另行执行后缘测量脚本。
+- `concave_check.csv` 保持 V5 的翼根口径，包含同侧及异侧的局部同层严格穿插面片对数和反转统计。它不涵盖全部三维单元间相交。
+- 可运行 `python optimized_v6/test_convex.py`、`python optimized_v6/test_concave.py` 和 `python run_case.py --case f6_fixed --variant optimized_v6 --stage check`。
+
+## V5 凹角自适应参考方向
+
+已有 V4 环境时，将纯代码包解压到原 `server_run_package` 的上一级，合并同名目录并保留 `inputs/f6_fixed.vtk`。新环境使用完整包。显式指定 `optimized_v5`，省略版本仍运行 V2。
+
+```bash
+cd server_run_package
+python run_case.py --case f6_fixed --variant optimized_v5 --device cuda --seed 42 --output runs/f6_fixed_joint_v5
+```
+
+输出目录相对于包的上一级，须为空或尚未创建。此命令从单层输入随机初始化全局 HashGrid，训练 75,000 步，生成 25 层，自动执行凹角检查和绘图。保留 V4 等角与累计位移损失、采样、层厚和混合系数。没有加载旧模型、额外几何优化、局部再训练、删柱或缩步。无需新增依赖。可选消融命令如下。
+
+```bash
+python run_case.py --case f6_fixed --variant optimized_v5 --no-concave --device cuda --seed 42 --output runs/f6_fixed_joint_v5_control
+```
+
+### 设计和首轮设置
+
+1. 沿用 V4 的凹棱筛选，要求相邻面法向夹角大于 45° 且为凹角，连接成至少 16 个顶点的链。由所有合格链顶点同时出发，在原始壁面边图上求最短路径长度 s。没有匹配时使用原法向。
+2. 设 H 为设计总步长，`optimized_v5/config.py` 中核心半径为 0.225H，过渡区外半径为 0.83H。令 x = clip((0.83H − s)/(0.83H − 0.225H), 0, 1)，α = x²(3 − 2x)。固定参考方向取 normalize((1 − α) n + α g)，n 为壁面法向，g 为输入侧棱单位方向。F6 的两个半径按输入尺度约为 8.135 和 30.009。H 会随层数变化，请在原 25 层设置下检查前 15 层。
+3. 训练时内边界网络输出以参考方向为目标，外边界与域内混合场、后缘虚拟轨迹和正式生成使用同一参考方向。每个新点继承原壁面顶点的参考方向。离壁距离 d 仍按最近三角形计算，混合式为 normalize(0.1 ref + (1 − exp(−45d)) net)。特征采样标记和朝内判据保留原几何法向。α 不随层号重新计算。
+4. 在 `hash/geometry_data_3d.npz` 和边界 VTK 中分别保留法向、`reference_directions` 与 `concave_alpha`。NPZ 的 `crease_distance` 为归一化壁面图距离，无连通路径时为无穷大。V5 使用独立的几何版本，不能套用 V4 权重和几何文件。
+
+### 验收
+
+- 查看运行目录的 `concave_check.csv`。每层取三个壁面起点均在距凹链顶点集欧氏距离 H 内的三棱柱，F6 每层 31,150 个。先检查 1 至 15 层的 `strict_front_pairs` 和 `local_inverted` 是否分别为零，另看 `global_inverted`。前者统计局部同层前沿上无共享顶点的三角面严格穿插对，包含同侧面片，排除单纯接触和共面。它不覆盖跨层或全部体单元相交。反转沿用 V4 的角点与中心缩放雅可比判据。没有合格凹链时跳过该表。检测在生成后执行，不改变网格。
+- `layer_direction.csv` 记录核心区和过渡区的逐层方向偏差。`hash/fan_check.csv` 复查后缘均匀性和有效推进比例。共享网络可能在未改参考方向的区域也产生预测变化。
+- 可先运行 `python optimized_v5/test_concave.py` 和 `python optimized_v5/test_fan.py`。可选运行 `python probe_directions.py --output runs/f6_fixed_joint_v5` 复查原后缘 17 点。
+
+## V4 后缘等角约束与累计位移约束
+
+服务器已有上一版输入时，在原 `server_run_package` 的上一级目录解压纯代码包，保留 `inputs/f6_fixed.vtk`。新环境使用完整包。无需新增依赖。显式指定 `optimized_v4`，省略版本仍会运行 V2。
+
+```bash
+cd server_run_package
+python run_case.py --case f6_fixed --variant optimized_v4 --seed 42 --device cuda --output runs/f6_fixed_joint_v4
+```
+
+输出目录相对运行包的上一级，需为空或尚未创建。一次命令完成随机初始化、全模型 75,000 步训练、25 层生成、质量统计和绘图。无需任何旧权重或历史轨迹。可选运行 `python probe_directions.py --output runs/f6_fixed_joint_v4` 跟踪原先的 17 个顶点。
+
+V4 只增加一项训练损失。每个采样截面沿用 V3 的层厚、混合方向和截面轴。将各层单位推进方向按各层步长占总步长的比例加权求和，取该向量在截面内的投影长度 r。只对去掉两端后的内部列计算 mean(max(0, 0.90 − r)²)，总损失为原 V3 损失加 0.05 倍此项。两项后缘损失共用一次网络前向和同一批截面。无匹配截面时均为零。该软约束不保证逐层无折返或单元均有效。
+
+- `optimized_v4/config.py` 中 `MIN_FAN_PROGRESS=0.90` 和 `LAMBDA_PROGRESS=0.05` 是首轮设置。对照试验可在上述命令加 `--no-progress` 并改用新的输出目录，这只把新增项权重置零。
+- `hash/loss_log.csv` 的 `Progress_Loss` 为每步抽样的未加权损失。每 250 步和首尾在全部匹配截面上重新追踪。查看 `hash/fan_check.csv` 的 `below_min_progress`、`interior_columns`、`p05_progress`、`median_cv` 和 `nonpositive_gaps`，同时检查外层凹陷和圆弧分布。
+- `hash/fan_progress.csv` 记录最后一次虚拟推进的有效推进比例，行列对应 `fan_groups.npz` 中的 `wall_ids[:, 1:-1]`。该表无标题行。未检测到截面时不生成后缘检查表。正式几何质量仍以生成的 VTK 和反转统计为准。
+- 可先运行 `python optimized_v4/test_fan.py` 验证损失与梯度，运行 `python run_case.py --case f6_fixed --variant optimized_v4 --stage check` 核对文件。
 
 ## V3 后缘等角约束 · 全模型一次训练
 
@@ -64,7 +144,10 @@ python run_case.py --case f6_fixed --variant optimized_v2 --stage train --steps 
 
 | --variant | 训练代码 | 用途 |
 | --- | --- | --- |
-| `optimized_v3` | `optimized_v3/` | 本轮一次联合训练 |
+| `optimized_v6` | `optimized_v6/` | 凹角与凸角自适应，关闭两项后缘损失 |
+| `optimized_v5` | `optimized_v5/` | 在 V4 基础上引入凹角自适应参考方向 |
+| `optimized_v4` | `optimized_v4/` | 后缘等角与累计位移联合训练 |
+| `optimized_v3` | `optimized_v3/` | 后缘等角联合训练 |
 | `optimized_v2` | 包根目录 | 上一轮，HashGrid 默认版本 |
 | `optimized_v1` | `optimized_v1/` | 上轮固定域内点版本，兼容旧名称 `optimized` |
 | `baseline` | `baseline/` | 初始服务器版，支持 MLP |

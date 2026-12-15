@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent / args.output
     meta = json.loads((root / "run.json").read_text(encoding="utf8"))
-    if meta.get("variant") not in ("optimized", "optimized_v1", "optimized_v2", "optimized_v3"):
+    if meta.get("variant") not in ("optimized", "optimized_v1", "optimized_v2", "optimized_v3", "optimized_v4", "optimized_v5", "optimized_v6"):
         parser.error("This diagnostic uses the optimized field only.")
     if not args.ids and meta["case"] != "f6_fixed":
         parser.error("Specify --ids for inputs other than f6_fixed.")
@@ -49,6 +49,7 @@ def main():
         if (idx >= len(wall_ids)).any() or not np.array_equal(wall_ids[idx], ids):
             parser.error("One or more IDs do not belong to the original wall.")
         n, t = geo["inner_vertex_normals"][idx], geo["target_directions"][idx]
+        ref = geo["reference_directions"][idx] if meta["variant"] in ("optimized_v5", "optimized_v6") else n
         endpoint_error = geo["outer_error_deg"][idx]
         distance = WallDistance(trimesh.Trimesh(wall, geo["inner_faces"], process=False))
     model = SmoothHashPINN(wall.min(0), wall.max(0), cfg.PINN).to(cfg.General.DEVICE)
@@ -65,7 +66,7 @@ def main():
                          "step_to_guide_deg", "step_to_wall_normal_deg", "displacement_to_guide_deg"])
         for layer in range(1, mesh.NUM_LAYERS + 1):
             d = distance(x) if layer > 1 else np.zeros(len(x))
-            u, debug = evaluate_pinn_field_3d(model, x, n, d)
+            u, debug = evaluate_pinn_field_3d(model, x, ref, d)
             u = u / (np.linalg.norm(u, axis=1, keepdims=True) + 1e-9)
             x += h * u
             h *= mesh.GROWTH_RATE

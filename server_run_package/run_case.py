@@ -14,7 +14,9 @@ from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
 SOURCES = {"baseline": ROOT / "baseline", "optimized_v1": ROOT / "optimized_v1",
-           "optimized_v2": ROOT, "optimized_v3": ROOT / "optimized_v3"}
+           "optimized_v2": ROOT, "optimized_v3": ROOT / "optimized_v3",
+           "optimized_v4": ROOT / "optimized_v4", "optimized_v5": ROOT / "optimized_v5",
+           "optimized_v6": ROOT / "optimized_v6"}
 
 
 def canonical_variant(name):
@@ -100,14 +102,27 @@ def run(args):
     source = SOURCES[variant]
     if args.no_fan and (variant != "optimized_v3" or args.stage not in ("all", "train")):
         raise ValueError("--no-fan is for optimized_v3 training only.")
+    if args.no_progress and (variant != "optimized_v4" or args.stage not in ("all", "train")):
+        raise ValueError("--no-progress is for optimized_v4 training only.")
+    if args.no_concave and (variant != "optimized_v5" or args.stage not in ("all", "train")):
+        raise ValueError("--no-concave is for optimized_v5 training only.")
+    if args.no_convex and (variant != "optimized_v6" or args.stage not in ("all", "train")):
+        raise ValueError("--no-convex is for optimized_v6 training only.")
     print(f"Variant: {variant}, seed: {args.seed}", flush=True)
     scripts = {"train": source / "train_model_3d.py", "generate": source / "generate_mesh_3d.py"}
     plots = {"loss": ROOT / "drawloss.py", "quality": ROOT / "drawhistograms.py"}
     required_files = [source / "prism_quality.py"]
-    if variant == "optimized_v3" and args.stage in ("train", "all", "check"):
+    if variant in ("optimized_v3", "optimized_v4", "optimized_v5") and args.stage in ("train", "all", "check"):
         required_files.extend([source / "fan_geometry.py", source / "fan_loss.py"])
+        if variant == "optimized_v5":
+            required_files.append(source / "concave_reference.py")
     if args.stage != "plot":
         required_files.extend([input_path, *scripts.values(), source / "config.py", source / "utils.py"])
+        if variant in ("optimized_v5", "optimized_v6"):
+            required_files.append(source / "concave_check.py")
+        if variant == "optimized_v6":
+            required_files.extend(source / name for name in (
+                "fan_geometry.py", "concave_reference.py", "convex_reference.py", "fan_check.py"))
     if args.stage in ("check", "all", "generate", "plot"):
         required_files.extend(plots.values())
     require_files(required_files)
@@ -150,6 +165,24 @@ def run(args):
             if args.no_fan:
                 with config_path.open("a", encoding="utf8") as cfg:
                     cfg.write("\nTraining.LAMBDA_FAN = 0.0  # --no-fan\n")
+
+        if variant == "optimized_v4":
+            identity["progress_disabled_by_cli"] = args.no_progress
+            if args.no_progress:
+                with config_path.open("a", encoding="utf8") as cfg:
+                    cfg.write("\nTraining.LAMBDA_PROGRESS = 0.0  # --no-progress\n")
+
+        if variant == "optimized_v5":
+            identity["concave_disabled_by_cli"] = args.no_concave
+            if args.no_concave:
+                with config_path.open("a", encoding="utf8") as cfg:
+                    cfg.write("\nConcaveReference.ENABLED = False  # --no-concave\n")
+
+        if variant == "optimized_v6":
+            identity["convex_disabled_by_cli"] = args.no_convex
+            if args.no_convex:
+                with config_path.open("a", encoding="utf8") as cfg:
+                    cfg.write("\nConvexReference.ENABLED = False  # --no-convex\n")
 
     env = dict(os.environ)
     env.update(
@@ -205,6 +238,12 @@ def main():
                         help="HashGrid defaults to optimized_v2. optimized is the legacy alias for optimized_v1.")
     parser.add_argument("--no-fan", action="store_true",
                         help="V3 sampling fix with no fan loss, for a controlled comparison.")
+    parser.add_argument("--no-progress", action="store_true",
+                        help="Disable only V4's projected progress penalty. Keep fan angle supervision.")
+    parser.add_argument("--no-concave", action="store_true",
+                        help="V5 control with original wall normals and all V4 losses.")
+    parser.add_argument("--no-convex", action="store_true",
+                        help="V6 control: keep concave adaptation, disable only convex adaptation.")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--steps", type=int, help="Override actual Adam steps for a short trial.")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")

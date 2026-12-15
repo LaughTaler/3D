@@ -148,6 +148,7 @@ if __name__ == "__main__":
         "Smooth_Loss": "Smooth Loss",
         "Domain_Dir_Loss": "Interior Direction Loss",
         "Fan_Loss": "Fan Distribution Loss",
+        "Progress_Loss": "Fan Progress Loss",
     }
     selected = {name: label for name, label in labels.items() if name in columns}
     if "Epoch" not in columns or "Total_Loss" not in selected:
