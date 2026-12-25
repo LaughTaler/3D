@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent / args.output
     meta = json.loads((root / "run.json").read_text(encoding="utf8"))
-    if meta.get("variant") not in ("optimized", "optimized_v1", "optimized_v2", "optimized_v3", "optimized_v4", "optimized_v5", "optimized_v6"):
+    if meta.get("variant") not in ("optimized", "optimized_v1", "optimized_v2", "optimized_v3", "optimized_v4", "optimized_v5", "optimized_v6", "optimized_v7", "optimized_v8", "optimized_v9"):
         parser.error("This diagnostic uses the optimized field only.")
     if not args.ids and meta["case"] != "f6_fixed":
         parser.error("Specify --ids for inputs other than f6_fixed.")
@@ -49,8 +49,8 @@ def main():
         if (idx >= len(wall_ids)).any() or not np.array_equal(wall_ids[idx], ids):
             parser.error("One or more IDs do not belong to the original wall.")
         n, t = geo["inner_vertex_normals"][idx], geo["target_directions"][idx]
-        ref = geo["reference_directions"][idx] if meta["variant"] in ("optimized_v5", "optimized_v6") else n
-        endpoint_error = geo["outer_error_deg"][idx]
+        ref = geo["reference_directions"][idx] if meta["variant"] in ("optimized_v5", "optimized_v6", "optimized_v7", "optimized_v8", "optimized_v9") else n
+        endpoint_error = geo["input_outer_error_deg" if meta["variant"] in ("optimized_v8", "optimized_v9") else "outer_error_deg"][idx]
         distance = WallDistance(trimesh.Trimesh(wall, geo["inner_faces"], process=False))
     model = SmoothHashPINN(wall.min(0), wall.max(0), cfg.PINN).to(cfg.General.DEVICE)
     state = torch.load(root / cfg.Files.MODEL_SAVE_HASH, map_location=cfg.General.DEVICE, weights_only=True)

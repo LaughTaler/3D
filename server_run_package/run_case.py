@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent
 SOURCES = {"baseline": ROOT / "baseline", "optimized_v1": ROOT / "optimized_v1",
            "optimized_v2": ROOT, "optimized_v3": ROOT / "optimized_v3",
            "optimized_v4": ROOT / "optimized_v4", "optimized_v5": ROOT / "optimized_v5",
-           "optimized_v6": ROOT / "optimized_v6"}
+           "optimized_v6": ROOT / "optimized_v6", "optimized_v7": ROOT / "optimized_v7",
+           "optimized_v8": ROOT / "optimized_v8", "optimized_v9": ROOT / "optimized_v9"}
 
 
 def canonical_variant(name):
@@ -118,9 +119,11 @@ def run(args):
             required_files.append(source / "concave_reference.py")
     if args.stage != "plot":
         required_files.extend([input_path, *scripts.values(), source / "config.py", source / "utils.py"])
-        if variant in ("optimized_v5", "optimized_v6"):
+        if variant in ("optimized_v5", "optimized_v6", "optimized_v7", "optimized_v8", "optimized_v9"):
             required_files.append(source / "concave_check.py")
-        if variant == "optimized_v6":
+        if variant in ("optimized_v7", "optimized_v8", "optimized_v9"):
+            required_files.append(source / "target_reference.py")
+        if variant in ("optimized_v6", "optimized_v7", "optimized_v8", "optimized_v9"):
             required_files.extend(source / name for name in (
                 "fan_geometry.py", "concave_reference.py", "convex_reference.py", "fan_check.py"))
     if args.stage in ("check", "all", "generate", "plot"):

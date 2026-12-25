@@ -1,6 +1,6 @@
 # 三维边界层网格服务器运行包
 
-上传整个 `server_run_package` 文件夹，包含 `inputs/`、`optimized_v6/`、`optimized_v5/`、`optimized_v4/`、`optimized_v3/`、`optimized_v1/` 和 `baseline/`。Git 仅备份源码，输入 VTK 随完整压缩包分发。入口默认从头训练方向场，生成多层网格，再绘制损失曲线和网格质量图。
+上传整个 `server_run_package` 文件夹，包含 `inputs/`、`optimized_v9/`、`optimized_v8/`、`optimized_v7/`、`optimized_v6/`、`optimized_v5/`、`optimized_v4/`、`optimized_v3/`、`optimized_v1/` 和 `baseline/`。Git 仅备份源码，输入 VTK 随完整压缩包分发。入口默认从头训练方向场，生成多层网格，再绘制损失曲线和网格质量图。
 
 | 算例 | 初始 VTK |
 | --- | --- |
@@ -10,6 +10,42 @@
 | `f6`（本轮返稿主模型） | `inputs/f6.vtk` |
 | `f6_fixed` | `inputs/f6_fixed.vtk` |
 | `f6_oldmethod` | `inputs/f6_oldmethod.vtk` |
+
+## V9 面向 20 层的方向优化和生成
+
+已有输入时，将纯代码包解压合并到原 server_run_package，保留 inputs 文件夹。在 server_run_package 内执行
+
+```bash
+python run_case.py --case f6_fixed --variant optimized_v9 --seed 42 --device cuda --output runs/f6_fixed_joint_v9
+```
+
+从头训练 75000 步。NUM_LAYERS = 20 同时控制几何方向优化目标与生成层数。初始步长 0.00005、增长率 1.15，F6 累计路径长度约 17.4059。REFERENCE_LAYERS 保持 25，沿用 V8 的特征区域、采样范围和评价范围。比较 V8 固定权重延伸至 20 层的结果。先检查 train.log 中的直推筛查，再以生成后的 concave_check.csv 和 hash/fan_check.csv 为准。
+
+## V8 方案 A，固定采样位置并统一优化列的监督方向
+
+服务器已有输入时将纯代码包合并到原 server_run_package，保留 inputs 文件夹。在 server_run_package 中执行
+
+```bash
+python run_case.py --case f6_fixed --variant optimized_v8 --seed 42 --device cuda --output runs/f6_fixed_joint_v8
+```
+
+从头训练 75000 步，目标和生成层数均为 15。请显式指定版本。V7 几何预处理、原始内外端点、特征掩码、采样分布、网络、损失权重及推进公式保持不变。只在 reference_shift_deg > 0 的列，将外边界和域内混合场的余弦监督目标改成与内边界相同的最终参考方向（含凹角过渡权重）。未修正列继续用原侧棱方向。没有移动外顶点或重新构造单层几何。
+
+hash/geometry_data_3d.npz 中 target_directions 和 input_outer_error_deg 对应原始侧棱，supervision_directions、outer_error_deg 和 min_error_deg 对应当前训练标签。supervision_changed 标识替换的列。hash/domain_check.csv 使用新标签，layer_direction.csv 和 probe_directions.py 沿用原始侧棱口径。比较 V7 时优先查看 concave_check.csv 的逐层局部穿插、反转和全局反转，以及 hash/fan_check.csv 的后缘表现。V8 和 V7 训练误差的目标不同，不能仅按损失高低评价。
+
+## V7 面向 15 层的凹交线参考方向优化
+
+将纯代码包解压到原 server_run_package 上一级，保留原 inputs。新环境使用完整包。进入 server_run_package 后执行
+
+```bash
+python run_case.py --case f6_fixed --variant optimized_v7 --seed 42 --device cuda --output runs/f6_fixed_joint_v7
+```
+
+从头训练 75000 步，生成 15 层。只修改凹交线附近的参考方向。原始侧棱方向仍用于监督，凹凸角识别、域内采样、训练损失、推进公式保持 V6 设置。NUM_LAYERS 决定优化目标和最终层数，REFERENCE_LAYERS 固定为 25，保持 V6 的作用范围、采样和检查区域。比较 V6 前 15 层。换目标层数需要重新准备参考方向和训练。
+
+预处理在长凹交线邻域按目标累计步长直推，筛选有反转风险的三角形。在风险点周围使用 L-BFGS-B 优化单位方向，分三阶段惩罚雅可比 Bernstein 系数不足，最后沿用凹角权重进行混合。TargetReference.RADIUS 为输入坐标单位下的 12，MARGIN 为 0.22，沿用 F6 试验参数。更换模型尺度需复核半径。各阶段最多迭代 300 次，达到上限时保留有限的迭代结果。直推筛查只用于预处理，不能保证网络生成的网格有效。
+
+查看 hash/target_reference.csv 中的壁面点号、转角及新参考方向。生成后查看 concave_check.csv 的 strict_front_pairs 和 local_inverted，以及 hash/fan_check.csv 和整机 global_inverted。翼根的 strict_front_pairs 包含同侧穿插。没有针对翼尖做新处理。
 
 ## V6 凸角自适应对照实验
 
@@ -144,6 +180,9 @@ python run_case.py --case f6_fixed --variant optimized_v2 --stage train --steps 
 
 | --variant | 训练代码 | 用途 |
 | --- | --- | --- |
+| `optimized_v9` | `optimized_v9/` | V8 方法，优化及生成均为 20 层 |
+| `optimized_v8` | `optimized_v8/` | 15 层，固定采样位置并统一优化列的监督方向 |
+| `optimized_v7` | `optimized_v7/` | 15 层凹角参考方向优化 |
 | `optimized_v6` | `optimized_v6/` | 凹角与凸角自适应，关闭两项后缘损失 |
 | `optimized_v5` | `optimized_v5/` | 在 V4 基础上引入凹角自适应参考方向 |
 | `optimized_v4` | `optimized_v4/` | 后缘等角与累计位移联合训练 |
